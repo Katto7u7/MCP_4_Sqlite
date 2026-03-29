@@ -151,9 +151,3 @@ web/
   styles.css
   app.js             # Artefacto servido por el backend
 ```
-
-## Notas de seguridad y publicacion
-
-- No subas credenciales reales en `.env`.
-- Recomendado agregar `.env` a `.gitignore` antes de publicar.
-- `target/`, `outputs/` y `frontend/node_modules/` ya estan ignorados.
