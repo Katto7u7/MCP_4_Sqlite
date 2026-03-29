@@ -17,28 +17,41 @@ use tokio::{
     time::{error::Elapsed, timeout},
 };
 
-use crate::{config::AppConfig, models::LlmConfigPatch};
+use crate::{
+    config::AppConfig,
+    models::{LlmConfigPatch, LlmProvider},
+};
 
 static CODE_BLOCK_PATTERN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)```(?:sql)?\s*(.*?)```").unwrap());
 
 #[derive(Debug, Clone)]
 pub struct SQLGenerator {
+    llm_provider: LlmProvider,
     openai_api_key: String,
     openai_model: String,
     codex_session_path: String,
     codex_auth_path: String,
     codex_cli_bin: String,
+    ollama_base_url: String,
+    ollama_model: String,
+    llama_server_base_url: String,
+    llama_server_model: String,
     client: reqwest::Client,
 }
 
 #[derive(Debug, Clone)]
 struct EffectiveLlmConfig {
+    llm_provider: LlmProvider,
     openai_api_key: String,
     openai_model: String,
     codex_session_path: String,
     codex_auth_path: String,
     codex_cli_bin: String,
+    ollama_base_url: String,
+    ollama_model: String,
+    llama_server_base_url: String,
+    llama_server_model: String,
 }
 
 #[derive(Debug, Clone)]
@@ -51,13 +64,20 @@ struct CodexExecSpec {
 #[derive(Debug, Clone, Serialize)]
 pub struct LlmSetupStatus {
     pub ready: bool,
+    pub effective_provider: String,
     pub openai_key_present: bool,
     pub codex_cli_available: bool,
+    pub ollama_configured: bool,
+    pub llama_server_configured: bool,
     pub session_path_exists: bool,
     pub auth_path_exists: bool,
     pub auth_token_kind: String,
     pub effective_model: String,
     pub effective_codex_cli_bin: String,
+    pub effective_ollama_base_url: String,
+    pub effective_ollama_model: String,
+    pub effective_llama_server_base_url: String,
+    pub effective_llama_server_model: String,
     pub effective_session_path: String,
     pub effective_auth_path: String,
     pub notes: Vec<String>,
@@ -66,11 +86,16 @@ pub struct LlmSetupStatus {
 impl SQLGenerator {
     pub fn new(config: &AppConfig) -> Self {
         Self {
+            llm_provider: config.llm_provider.clone(),
             openai_api_key: config.openai_api_key.clone(),
             openai_model: config.openai_model.clone(),
             codex_session_path: config.codex_session_path.clone(),
             codex_auth_path: config.codex_auth_path.clone(),
             codex_cli_bin: config.codex_cli_bin.clone(),
+            ollama_base_url: config.ollama_base_url.clone(),
+            ollama_model: config.ollama_model.clone(),
+            llama_server_base_url: config.llama_server_base_url.clone(),
+            llama_server_model: config.llama_server_model.clone(),
             client: reqwest::Client::new(),
         }
     }
@@ -143,12 +168,20 @@ impl SQLGenerator {
         let auth_path = expand_tilde(&llm.codex_auth_path);
         let resolved_codex = resolve_codex_exec_spec(&llm.codex_cli_bin).ok();
         let codex_cli_available = resolved_codex.is_some();
+        let ollama_configured =
+            is_local_provider_configured(&llm.ollama_base_url, &llm.ollama_model);
+        let llama_server_configured =
+            is_local_provider_configured(&llm.llama_server_base_url, &llm.llama_server_model);
         let session_path_exists = session_path.exists();
         let auth_path_exists = auth_path.exists();
         let auth_token_kind = inspect_codex_auth_token_kind(&auth_path);
         let openai_key_present = !llm.openai_api_key.trim().is_empty();
+        let openai_auth_token_present =
+            auth_token_kind == "OPENAI_API_KEY" || auth_token_kind == "access_token";
+        let provider = llm.llm_provider.clone();
 
         let mut notes = Vec::new();
+        notes.push(format!("Proveedor seleccionado: {}.", provider.as_str()));
         if auth_token_kind == "access_token" {
             notes.push(
                 "auth.json solo tiene access_token; puede fallar con api.responses.write."
@@ -157,6 +190,26 @@ impl SQLGenerator {
         }
         if !openai_key_present {
             notes.push("OPENAI_API_KEY no esta configurada para el backend.".to_string());
+        }
+        if !llm.ollama_model.trim().is_empty() && llm.ollama_base_url.trim().is_empty() {
+            notes.push("OLLAMA_MODEL esta configurado, pero falta OLLAMA_BASE_URL.".to_string());
+        } else if ollama_configured {
+            notes.push(format!(
+                "Ollama listo: model='{}' en {}",
+                llm.ollama_model, llm.ollama_base_url
+            ));
+        }
+        if !llm.llama_server_model.trim().is_empty() && llm.llama_server_base_url.trim().is_empty()
+        {
+            notes.push(
+                "LLAMA_SERVER_MODEL esta configurado, pero falta LLAMA_SERVER_BASE_URL."
+                    .to_string(),
+            );
+        } else if llama_server_configured {
+            notes.push(format!(
+                "llama-server listo: model='{}' en {}",
+                llm.llama_server_model, llm.llama_server_base_url
+            ));
         }
         if !codex_cli_available {
             notes.push(format!(
@@ -167,13 +220,27 @@ impl SQLGenerator {
             notes.push(format!("Codex resuelto como: {}", spec.resolved_path));
         }
 
-        let ready =
-            openai_key_present || codex_cli_available || auth_token_kind == "OPENAI_API_KEY";
+        let ready = match &provider {
+            LlmProvider::Auto => {
+                openai_key_present
+                    || codex_cli_available
+                    || openai_auth_token_present
+                    || ollama_configured
+                    || llama_server_configured
+            }
+            LlmProvider::Openai => openai_key_present || openai_auth_token_present,
+            LlmProvider::Codex => codex_cli_available,
+            LlmProvider::Ollama => ollama_configured,
+            LlmProvider::LlamaServer => llama_server_configured,
+        };
 
         LlmSetupStatus {
             ready,
+            effective_provider: provider.as_str().to_string(),
             openai_key_present,
             codex_cli_available,
+            ollama_configured,
+            llama_server_configured,
             session_path_exists,
             auth_path_exists,
             auth_token_kind,
@@ -181,6 +248,10 @@ impl SQLGenerator {
             effective_codex_cli_bin: resolved_codex
                 .map(|spec| spec.resolved_path)
                 .unwrap_or(llm.codex_cli_bin),
+            effective_ollama_base_url: llm.ollama_base_url,
+            effective_ollama_model: llm.ollama_model,
+            effective_llama_server_base_url: llm.llama_server_base_url,
+            effective_llama_server_model: llm.llama_server_model,
             effective_session_path: session_path.to_string_lossy().to_string(),
             effective_auth_path: auth_path.to_string_lossy().to_string(),
             notes,
@@ -195,38 +266,148 @@ impl SQLGenerator {
         llm: &EffectiveLlmConfig,
     ) -> Result<String> {
         let mut errors = Vec::new();
+        match llm.llm_provider {
+            LlmProvider::Auto => {
+                if !llm.openai_api_key.trim().is_empty() {
+                    match self
+                        .call_openai(payload, &llm.openai_api_key, "env_openai_api_key")
+                        .await
+                    {
+                        Ok(text) => return Ok(text),
+                        Err(error) => errors.push(error.to_string()),
+                    }
+                }
 
-        if !llm.openai_api_key.trim().is_empty() {
-            match self
-                .call_openai(payload, &llm.openai_api_key, "env_openai_api_key")
+                if is_local_provider_configured(&llm.ollama_base_url, &llm.ollama_model) {
+                    match self
+                        .call_ollama(
+                            system_prompt,
+                            user_prompt,
+                            &llm.ollama_base_url,
+                            &llm.ollama_model,
+                        )
+                        .await
+                    {
+                        Ok(text) => return Ok(text),
+                        Err(error) => errors.push(error.to_string()),
+                    }
+                }
+
+                if is_local_provider_configured(&llm.llama_server_base_url, &llm.llama_server_model)
+                {
+                    match self
+                        .call_llama_server(
+                            system_prompt,
+                            user_prompt,
+                            &llm.llama_server_base_url,
+                            &llm.llama_server_model,
+                        )
+                        .await
+                    {
+                        Ok(text) => return Ok(text),
+                        Err(error) => errors.push(error.to_string()),
+                    }
+                }
+
+                match self
+                    .call_codex_cli(system_prompt, user_prompt, &llm.codex_cli_bin)
+                    .await
+                {
+                    Ok(text) => return Ok(text),
+                    Err(error) => errors.push(error.to_string()),
+                }
+
+                match self
+                    .resolve_token_from_codex_auth(&llm.codex_auth_path)
+                    .await
+                {
+                    Ok((token, source)) => match self.call_openai(payload, &token, &source).await {
+                        Ok(text) => return Ok(text),
+                        Err(error) => errors.push(error.to_string()),
+                    },
+                    Err(error) => errors.push(error.to_string()),
+                }
+            }
+            LlmProvider::Openai => {
+                if !llm.openai_api_key.trim().is_empty() {
+                    match self
+                        .call_openai(payload, &llm.openai_api_key, "env_openai_api_key")
+                        .await
+                    {
+                        Ok(text) => return Ok(text),
+                        Err(error) => errors.push(error.to_string()),
+                    }
+                } else {
+                    errors.push("OPENAI_API_KEY no configurada para provider=openai.".to_string());
+                }
+
+                match self
+                    .resolve_token_from_codex_auth(&llm.codex_auth_path)
+                    .await
+                {
+                    Ok((token, source)) => match self.call_openai(payload, &token, &source).await {
+                        Ok(text) => return Ok(text),
+                        Err(error) => errors.push(error.to_string()),
+                    },
+                    Err(error) => errors.push(error.to_string()),
+                }
+            }
+            LlmProvider::Codex => match self
+                .call_codex_cli(system_prompt, user_prompt, &llm.codex_cli_bin)
                 .await
             {
                 Ok(text) => return Ok(text),
                 Err(error) => errors.push(error.to_string()),
+            },
+            LlmProvider::Ollama => {
+                if !is_local_provider_configured(&llm.ollama_base_url, &llm.ollama_model) {
+                    errors.push(
+                        "Provider=ollama requiere OLLAMA_BASE_URL y OLLAMA_MODEL.".to_string(),
+                    );
+                } else {
+                    match self
+                        .call_ollama(
+                            system_prompt,
+                            user_prompt,
+                            &llm.ollama_base_url,
+                            &llm.ollama_model,
+                        )
+                        .await
+                    {
+                        Ok(text) => return Ok(text),
+                        Err(error) => errors.push(error.to_string()),
+                    }
+                }
+            }
+            LlmProvider::LlamaServer => {
+                if !is_local_provider_configured(
+                    &llm.llama_server_base_url,
+                    &llm.llama_server_model,
+                ) {
+                    errors.push(
+                        "Provider=llama_server requiere LLAMA_SERVER_BASE_URL y LLAMA_SERVER_MODEL."
+                            .to_string(),
+                    );
+                } else {
+                    match self
+                        .call_llama_server(
+                            system_prompt,
+                            user_prompt,
+                            &llm.llama_server_base_url,
+                            &llm.llama_server_model,
+                        )
+                        .await
+                    {
+                        Ok(text) => return Ok(text),
+                        Err(error) => errors.push(error.to_string()),
+                    }
+                }
             }
         }
 
-        match self
-            .call_codex_cli(system_prompt, user_prompt, &llm.codex_cli_bin)
-            .await
-        {
-            Ok(text) => return Ok(text),
-            Err(error) => errors.push(error.to_string()),
-        }
-
-        match self
-            .resolve_token_from_codex_auth(&llm.codex_auth_path)
-            .await
-        {
-            Ok((token, source)) => match self.call_openai(payload, &token, &source).await {
-                Ok(text) => return Ok(text),
-                Err(error) => errors.push(error.to_string()),
-            },
-            Err(error) => errors.push(error.to_string()),
-        }
-
         Err(anyhow!(
-            "No se pudo generar SQL. Detalles: {}",
+            "No se pudo generar SQL con provider={}. Detalles: {}",
+            llm.llm_provider.as_str(),
             errors.join(" | ")
         ))
     }
@@ -286,6 +467,113 @@ impl SQLGenerator {
         }
 
         Ok(texts.join("\n").trim().to_string())
+    }
+
+    async fn call_ollama(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        base_url: &str,
+        model: &str,
+    ) -> Result<String> {
+        let endpoint = format!("{}/api/generate", normalize_base_url(base_url));
+        let prompt = format!(
+            "{system_prompt}\n\
+             Responde estrictamente con una sola consulta SQL.\n\n\
+             {user_prompt}\n"
+        );
+        let payload = json!({
+            "model": model,
+            "prompt": prompt,
+            "stream": false,
+            "options": {
+                "temperature": 0
+            }
+        });
+
+        let response = timeout(
+            Duration::from_secs(180),
+            self.client.post(endpoint).json(&payload).send(),
+        )
+        .await
+        .map_err(|error: Elapsed| anyhow!("Timeout conectando con Ollama: {error}"))?
+        .context("No se pudo conectar con Ollama.")?;
+
+        let status = response.status();
+        let body = response
+            .text()
+            .await
+            .context("No se pudo leer respuesta de Ollama.")?;
+
+        if !status.is_success() {
+            return Err(anyhow!("Error de Ollama ({status}): {body}"));
+        }
+
+        let data: Value =
+            serde_json::from_str(&body).context("Respuesta JSON invalida de Ollama.")?;
+        let Some(text) = data.get("response").and_then(Value::as_str) else {
+            return Err(anyhow!("Ollama no devolvio campo 'response' valido."));
+        };
+
+        let normalized = text.trim();
+        if normalized.is_empty() {
+            return Err(anyhow!("Ollama devolvio respuesta vacia."));
+        }
+        Ok(normalized.to_string())
+    }
+
+    async fn call_llama_server(
+        &self,
+        system_prompt: &str,
+        user_prompt: &str,
+        base_url: &str,
+        model: &str,
+    ) -> Result<String> {
+        let endpoint = format!("{}/v1/chat/completions", normalize_base_url(base_url));
+        let payload = json!({
+            "model": model,
+            "temperature": 0,
+            "messages": [
+                { "role": "system", "content": system_prompt },
+                { "role": "user", "content": user_prompt }
+            ]
+        });
+
+        let response = timeout(
+            Duration::from_secs(180),
+            self.client.post(endpoint).json(&payload).send(),
+        )
+        .await
+        .map_err(|error: Elapsed| anyhow!("Timeout conectando con llama-server: {error}"))?
+        .context("No se pudo conectar con llama-server.")?;
+
+        let status = response.status();
+        let body = response
+            .text()
+            .await
+            .context("No se pudo leer respuesta de llama-server.")?;
+
+        if !status.is_success() {
+            return Err(anyhow!("Error de llama-server ({status}): {body}"));
+        }
+
+        let data: Value =
+            serde_json::from_str(&body).context("Respuesta JSON invalida de llama-server.")?;
+        let content = data
+            .get("choices")
+            .and_then(Value::as_array)
+            .and_then(|choices| choices.first())
+            .and_then(|choice| choice.get("message"))
+            .and_then(|message| message.get("content"))
+            .and_then(extract_message_content)
+            .unwrap_or_default();
+
+        if content.trim().is_empty() {
+            return Err(anyhow!(
+                "llama-server no devolvio contenido util en choices[0].message.content."
+            ));
+        }
+        Ok(content.trim().to_string())
     }
 
     async fn call_codex_cli(
@@ -395,6 +683,9 @@ impl SQLGenerator {
 
     fn resolve_config(&self, llm_patch: Option<&LlmConfigPatch>) -> EffectiveLlmConfig {
         EffectiveLlmConfig {
+            llm_provider: llm_patch
+                .and_then(|patch| patch.llm_provider.clone())
+                .unwrap_or_else(|| self.llm_provider.clone()),
             openai_api_key: pick_str(
                 llm_patch.and_then(|patch| patch.openai_api_key.as_ref()),
                 &self.openai_api_key,
@@ -414,6 +705,22 @@ impl SQLGenerator {
             codex_cli_bin: pick_str(
                 llm_patch.and_then(|patch| patch.codex_cli_bin.as_ref()),
                 &self.codex_cli_bin,
+            ),
+            ollama_base_url: pick_str(
+                llm_patch.and_then(|patch| patch.ollama_base_url.as_ref()),
+                &self.ollama_base_url,
+            ),
+            ollama_model: pick_str(
+                llm_patch.and_then(|patch| patch.ollama_model.as_ref()),
+                &self.ollama_model,
+            ),
+            llama_server_base_url: pick_str(
+                llm_patch.and_then(|patch| patch.llama_server_base_url.as_ref()),
+                &self.llama_server_base_url,
+            ),
+            llama_server_model: pick_str(
+                llm_patch.and_then(|patch| patch.llama_server_model.as_ref()),
+                &self.llama_server_model,
             ),
         }
     }
@@ -612,6 +919,35 @@ fn pick_windows_executable_candidate(candidates: &[PathBuf]) -> Option<PathBuf> 
         .filter(|path| path.exists())
         .min_by_key(|path| rank(path))
         .cloned()
+}
+
+fn extract_message_content(content: &Value) -> Option<String> {
+    if let Some(text) = content.as_str() {
+        return Some(text.to_string());
+    }
+
+    let mut chunks = Vec::new();
+    for part in content.as_array()? {
+        if let Some(text) = part.get("text").and_then(Value::as_str) {
+            if !text.trim().is_empty() {
+                chunks.push(text.trim().to_string());
+            }
+        }
+    }
+
+    if chunks.is_empty() {
+        None
+    } else {
+        Some(chunks.join("\n"))
+    }
+}
+
+fn is_local_provider_configured(base_url: &str, model: &str) -> bool {
+    !base_url.trim().is_empty() && !model.trim().is_empty()
+}
+
+fn normalize_base_url(base_url: &str) -> String {
+    base_url.trim().trim_end_matches('/').to_string()
 }
 
 fn pick_str(candidate: Option<&String>, fallback: &str) -> String {

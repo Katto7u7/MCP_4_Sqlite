@@ -102,11 +102,39 @@ pub struct DbConfigPatch {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct LlmConfigPatch {
+    pub llm_provider: Option<LlmProvider>,
     pub openai_api_key: Option<String>,
     pub openai_model: Option<String>,
     pub codex_session_path: Option<String>,
     pub codex_auth_path: Option<String>,
     pub codex_cli_bin: Option<String>,
+    pub ollama_base_url: Option<String>,
+    pub ollama_model: Option<String>,
+    pub llama_server_base_url: Option<String>,
+    pub llama_server_model: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LlmProvider {
+    #[default]
+    Auto,
+    Openai,
+    Codex,
+    Ollama,
+    LlamaServer,
+}
+
+impl LlmProvider {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Openai => "openai",
+            Self::Codex => "codex",
+            Self::Ollama => "ollama",
+            Self::LlamaServer => "llama_server",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -151,6 +151,22 @@ textarea {
   gap: 8px;
 }
 
+.provider-group {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f8fcf8;
+  padding: 10px;
+}
+
+.provider-title {
+  margin: 0 0 2px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--primary-strong);
+}
+
 .btn-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

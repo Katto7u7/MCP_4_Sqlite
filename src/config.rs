@@ -2,7 +2,7 @@ use std::{env, path::PathBuf};
 
 use anyhow::{Context, Result, anyhow};
 
-use crate::models::{DbConnectionConfig, DbType};
+use crate::models::{DbConnectionConfig, DbType, LlmProvider};
 
 #[derive(Debug, Clone)]
 pub struct AppConfig {
@@ -11,16 +11,22 @@ pub struct AppConfig {
     pub output_dir: PathBuf,
     pub max_result_rows: usize,
     pub default_db: DbConnectionConfig,
+    pub llm_provider: LlmProvider,
     pub openai_api_key: String,
     pub openai_model: String,
     pub codex_session_path: String,
     pub codex_auth_path: String,
     pub codex_cli_bin: String,
+    pub ollama_base_url: String,
+    pub ollama_model: String,
+    pub llama_server_base_url: String,
+    pub llama_server_model: String,
 }
 
 impl AppConfig {
     pub fn from_env() -> Result<Self> {
         let db_type = parse_db_type(&env_or("DB_TYPE", "sqlite"))?;
+        let llm_provider = parse_llm_provider(&env_or("LLM_PROVIDER", "auto"))?;
         let server_bind_mode = env::var("SERVER_BIND_MODE").ok();
         let server_host = resolve_server_host(
             server_bind_mode.as_deref(),
@@ -52,11 +58,16 @@ impl AppConfig {
             output_dir: PathBuf::from(env_or("OUTPUT_DIR", "./outputs")),
             max_result_rows,
             default_db,
+            llm_provider,
             openai_api_key: env_or("OPENAI_API_KEY", ""),
             openai_model: env_or("OPENAI_MODEL", "gpt-5.4-mini"),
             codex_session_path: env_or("CODEX_SESSION_PATH", ".codex/session.md"),
             codex_auth_path: env_or("CODEX_AUTH_PATH", "~/.codex/auth.json"),
             codex_cli_bin: env_or("CODEX_CLI_BIN", "codex"),
+            ollama_base_url: env_or("OLLAMA_BASE_URL", "http://127.0.0.1:11434"),
+            ollama_model: env_or("OLLAMA_MODEL", ""),
+            llama_server_base_url: env_or("LLAMA_SERVER_BASE_URL", "http://127.0.0.1:8080"),
+            llama_server_model: env_or("LLAMA_SERVER_MODEL", ""),
         })
     }
 }
@@ -70,6 +81,19 @@ fn parse_db_type(value: &str) -> Result<DbType> {
         "sqlite" => Ok(DbType::Sqlite),
         "postgres" | "postgresql" => Ok(DbType::Postgres),
         _ => Err(anyhow!("DB_TYPE invalido: {value}. Usa sqlite o postgres.")),
+    }
+}
+
+fn parse_llm_provider(value: &str) -> Result<LlmProvider> {
+    match value.to_ascii_lowercase().as_str() {
+        "auto" => Ok(LlmProvider::Auto),
+        "openai" => Ok(LlmProvider::Openai),
+        "codex" => Ok(LlmProvider::Codex),
+        "ollama" => Ok(LlmProvider::Ollama),
+        "llama_server" | "llama-server" | "llama" => Ok(LlmProvider::LlamaServer),
+        _ => Err(anyhow!(
+            "LLM_PROVIDER invalido: {value}. Usa auto, openai, codex, ollama o llama_server."
+        )),
     }
 }
 

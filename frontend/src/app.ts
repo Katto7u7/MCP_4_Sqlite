@@ -2,6 +2,7 @@ type StatusKind = "idle" | "working" | "ok" | "error";
 type BubbleKind = "user" | "assistant" | "error";
 type DbType = "sqlite" | "postgres";
 type TokenKind = "OPENAI_API_KEY" | "access_token" | "invalid" | "none";
+type LlmProvider = "auto" | "openai" | "codex" | "ollama" | "llama_server";
 
 interface DbConfig {
   db_type: DbType;
@@ -14,19 +15,33 @@ interface DbConfig {
 }
 
 interface LlmConfig {
+  llm_provider?: LlmProvider;
   openai_api_key?: string;
+  openai_model?: string;
   codex_cli_bin?: string;
   codex_session_path?: string;
   codex_auth_path?: string;
+  ollama_base_url?: string;
+  ollama_model?: string;
+  llama_server_base_url?: string;
+  llama_server_model?: string;
 }
 
 interface LlmStatusResponse {
   ready: boolean;
+  effective_provider?: LlmProvider;
+  effective_model?: string;
   openai_key_present: boolean;
   codex_cli_available: boolean;
+  ollama_configured?: boolean;
+  llama_server_configured?: boolean;
   session_path_exists: boolean;
   auth_path_exists: boolean;
   auth_token_kind: TokenKind;
+  effective_ollama_base_url?: string;
+  effective_ollama_model?: string;
+  effective_llama_server_base_url?: string;
+  effective_llama_server_model?: string;
   notes?: string[];
 }
 
@@ -63,10 +78,20 @@ const elements = {
   pgDb: document.getElementById("pg-db") as HTMLInputElement,
   pgUser: document.getElementById("pg-user") as HTMLInputElement,
   pgPassword: document.getElementById("pg-password") as HTMLInputElement,
+  llmProvider: document.getElementById("llm-provider") as HTMLSelectElement,
   llmOpenAiKey: document.getElementById("llm-openai-key") as HTMLInputElement,
+  llmOpenAiModel: document.getElementById("llm-openai-model") as HTMLInputElement,
   llmCodexCliBin: document.getElementById("llm-codex-cli-bin") as HTMLInputElement,
   llmSessionPath: document.getElementById("llm-session-path") as HTMLInputElement,
   llmAuthPath: document.getElementById("llm-auth-path") as HTMLInputElement,
+  llmOllamaBaseUrl: document.getElementById("llm-ollama-base-url") as HTMLInputElement,
+  llmOllamaModel: document.getElementById("llm-ollama-model") as HTMLInputElement,
+  llmLlamaBaseUrl: document.getElementById("llm-llama-base-url") as HTMLInputElement,
+  llmLlamaModel: document.getElementById("llm-llama-model") as HTMLInputElement,
+  llmGroupOpenai: document.getElementById("llm-group-openai") as HTMLDivElement,
+  llmGroupCodex: document.getElementById("llm-group-codex") as HTMLDivElement,
+  llmGroupOllama: document.getElementById("llm-group-ollama") as HTMLDivElement,
+  llmGroupLlama: document.getElementById("llm-group-llama") as HTMLDivElement,
   llmReadyPill: document.getElementById("llm-ready-pill") as HTMLElement,
   llmStatusText: document.getElementById("llm-status-text") as HTMLElement,
   btnImportCodex: document.getElementById("btn-import-codex") as HTMLButtonElement,
@@ -86,6 +111,7 @@ boot();
 
 function boot(): void {
   elements.dbType.addEventListener("change", toggleDbFields);
+  elements.llmProvider.addEventListener("change", toggleLlmProviderFields);
   elements.btnImportCodex.addEventListener("click", onImportLlmSession);
   elements.btnTest.addEventListener("click", onTestConnection);
   elements.btnTables.addEventListener("click", onListTables);
@@ -93,6 +119,7 @@ function boot(): void {
 
   loadLlmConfigFromStorage();
   toggleDbFields();
+  toggleLlmProviderFields();
 
   addBubble(
     "assistant",
@@ -104,6 +131,28 @@ function toggleDbFields(): void {
   const isSqlite = elements.dbType.value === "sqlite";
   elements.sqliteFields.classList.toggle("hidden", !isSqlite);
   elements.postgresFields.classList.toggle("hidden", isSqlite);
+}
+
+function toggleLlmProviderFields(): void {
+  const provider = elements.llmProvider.value as LlmProvider;
+  const isAuto = provider === "auto";
+
+  elements.llmGroupOpenai.classList.toggle(
+    "hidden",
+    !(isAuto || provider === "openai")
+  );
+  elements.llmGroupCodex.classList.toggle(
+    "hidden",
+    !(isAuto || provider === "codex")
+  );
+  elements.llmGroupOllama.classList.toggle(
+    "hidden",
+    !(isAuto || provider === "ollama")
+  );
+  elements.llmGroupLlama.classList.toggle(
+    "hidden",
+    !(isAuto || provider === "llama_server")
+  );
 }
 
 async function onImportLlmSession(event: Event): Promise<void> {
@@ -237,10 +286,16 @@ function getDbConfig(): DbConfig {
 
 function getLlmConfig(): LlmConfig {
   return {
+    llm_provider: elements.llmProvider.value as LlmProvider,
     openai_api_key: elements.llmOpenAiKey.value.trim(),
+    openai_model: elements.llmOpenAiModel.value.trim(),
     codex_cli_bin: elements.llmCodexCliBin.value.trim(),
     codex_session_path: elements.llmSessionPath.value.trim(),
-    codex_auth_path: elements.llmAuthPath.value.trim()
+    codex_auth_path: elements.llmAuthPath.value.trim(),
+    ollama_base_url: elements.llmOllamaBaseUrl.value.trim(),
+    ollama_model: elements.llmOllamaModel.value.trim(),
+    llama_server_base_url: elements.llmLlamaBaseUrl.value.trim(),
+    llama_server_model: elements.llmLlamaModel.value.trim()
   };
 }
 
@@ -255,12 +310,22 @@ function renderLlmStatus(status?: LlmStatusResponse): void {
 
   const notes = Array.isArray(status.notes) ? status.notes : [];
   const detail = [
+    `Provider: ${status.effective_provider || "auto"}`,
+    status.effective_model ? `Model: ${status.effective_model}` : "",
     `CLI: ${status.codex_cli_available ? "OK" : "No"}`,
     `Auth: ${status.auth_path_exists ? "OK" : "No"}`,
     `Session: ${status.session_path_exists ? "OK" : "No"}`,
     `Token auth: ${status.auth_token_kind}`,
+    `Ollama: ${status.ollama_configured ? "OK" : "No"}`,
+    `llama-server: ${status.llama_server_configured ? "OK" : "No"}`,
+    status.effective_ollama_model
+      ? `Ollama model: ${status.effective_ollama_model}`
+      : "",
+    status.effective_llama_server_model
+      ? `llama model: ${status.effective_llama_server_model}`
+      : "",
     ...notes
-  ];
+  ].filter((part) => part.length > 0);
   elements.llmStatusText.textContent = detail.join(" | ");
 }
 
@@ -278,20 +343,35 @@ function loadLlmConfigFromStorage(): void {
       return;
     }
     const parsed = JSON.parse(raw) as LlmConfig;
+    elements.llmProvider.value = parsed.llm_provider || "auto";
     elements.llmCodexCliBin.value = parsed.codex_cli_bin || "codex";
     elements.llmSessionPath.value = parsed.codex_session_path || ".codex/session.md";
     elements.llmAuthPath.value = parsed.codex_auth_path || "~/.codex/auth.json";
     elements.llmOpenAiKey.value = parsed.openai_api_key || "";
+    elements.llmOpenAiModel.value = parsed.openai_model || "gpt-5.4-mini";
+    elements.llmOllamaBaseUrl.value = parsed.ollama_base_url || "http://127.0.0.1:11434";
+    elements.llmOllamaModel.value = parsed.ollama_model || "";
+    elements.llmLlamaBaseUrl.value =
+      parsed.llama_server_base_url || "http://127.0.0.1:8080";
+    elements.llmLlamaModel.value = parsed.llama_server_model || "";
+    toggleLlmProviderFields();
   } catch {
     setLlmDefaults();
   }
 }
 
 function setLlmDefaults(): void {
+  elements.llmProvider.value = "auto";
   elements.llmCodexCliBin.value = "codex";
   elements.llmSessionPath.value = ".codex/session.md";
   elements.llmAuthPath.value = "~/.codex/auth.json";
   elements.llmOpenAiKey.value = "";
+  elements.llmOpenAiModel.value = "gpt-5.4-mini";
+  elements.llmOllamaBaseUrl.value = "http://127.0.0.1:11434";
+  elements.llmOllamaModel.value = "";
+  elements.llmLlamaBaseUrl.value = "http://127.0.0.1:8080";
+  elements.llmLlamaModel.value = "";
+  toggleLlmProviderFields();
 }
 
 function saveLlmConfigToStorage(llmConfig: LlmConfig): void {

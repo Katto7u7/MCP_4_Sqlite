@@ -6,10 +6,13 @@ Servicio en Rust que convierte preguntas en lenguaje natural a SQL, ejecuta la c
 
 - API REST con `axum`.
 - UI web embebida en el binario (`web/index.html`, `web/styles.css`, `web/app.js`).
+- Selector de proveedor LLM (`auto`, `codex`, `ollama`, `llama_server`, `openai`) para evitar mezclar configuraciones.
 - Generacion de SQL con fallback por este orden:
 1. OpenAI (`OPENAI_API_KEY`)
-2. `codex exec` (CLI local)
-3. Token/API key desde `~/.codex/auth.json`
+2. Ollama (`OLLAMA_BASE_URL` + `OLLAMA_MODEL`)
+3. llama-server (`LLAMA_SERVER_BASE_URL` + `LLAMA_SERVER_MODEL`)
+4. `codex exec` (CLI local)
+5. Token/API key desde `~/.codex/auth.json`
 - Validacion de seguridad SQL:
 1. Solo `SELECT` o `WITH ... SELECT`
 2. Bloqueo de keywords destructivas (`delete`, `drop`, `update`, etc.)
@@ -69,9 +72,16 @@ POSTGRES_PASSWORD=password
 
 OPENAI_API_KEY=
 OPENAI_MODEL=gpt-5.4-mini
+LLM_PROVIDER=auto
 CODEX_SESSION_PATH=.codex/session.md
 CODEX_AUTH_PATH=~/.codex/auth.json
 CODEX_CLI_BIN=codex
+
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=
+
+LLAMA_SERVER_BASE_URL=http://127.0.0.1:8080
+LLAMA_SERVER_MODEL=
 ```
 
 `SERVER_BIND_MODE` soporta:
@@ -84,9 +94,10 @@ CODEX_CLI_BIN=codex
 
 1. Selecciona tipo de DB (`sqlite` o `postgres`) y credenciales.
 2. Usa `Probar Conexion` y `Listar Tablas`.
-3. En panel `Sesion LLM`, valida con `Importar Sesion .codex`.
-4. Escribe una pregunta en el chat.
-5. Recibiras:
+3. En panel `Sesion LLM`, elige `Proveedor LLM` para mostrar solo el bloque de configuracion relevante.
+4. Usa `Validar Config LLM` para revisar que ese proveedor esta listo.
+5. Escribe una pregunta en el chat.
+6. Recibiras:
 - SQL generado
 - preview de filas
 - ruta absoluta del CSV exportado
@@ -110,10 +121,16 @@ CODEX_CLI_BIN=codex
     "sqlite_path": "./database.db"
   },
   "llm_config": {
+    "llm_provider": "ollama",
     "openai_api_key": "sk-...",
+    "openai_model": "gpt-5.4-mini",
     "codex_cli_bin": "codex",
     "codex_session_path": ".codex/session.md",
-    "codex_auth_path": "~/.codex/auth.json"
+    "codex_auth_path": "~/.codex/auth.json",
+    "ollama_base_url": "http://127.0.0.1:11434",
+    "ollama_model": "llama3.1:8b",
+    "llama_server_base_url": "http://127.0.0.1:8080",
+    "llama_server_model": "qwen2.5-coder-7b-instruct"
   }
 }
 ```

@@ -61,19 +61,55 @@
             <span id="llm-ready-pill" class="pill">Sin validar</span>
           </div>
 
-          <label for="llm-openai-key">OPENAI_API_KEY (opcional)</label>
-          <input id="llm-openai-key" type="password" placeholder="sk-..." />
+          <label for="llm-provider">Proveedor LLM</label>
+          <select id="llm-provider">
+            <option value="auto">Auto (fallback inteligente)</option>
+            <option value="codex">Solo Codex CLI</option>
+            <option value="ollama">Solo Ollama</option>
+            <option value="llama_server">Solo llama-server</option>
+            <option value="openai">Solo OpenAI</option>
+          </select>
 
-          <label for="llm-codex-cli-bin">Binario Codex</label>
-          <input id="llm-codex-cli-bin" type="text" placeholder="codex" />
+          <div id="llm-group-openai" class="field-group provider-group">
+            <p class="provider-title">OpenAI</p>
+            <label for="llm-openai-key">OPENAI_API_KEY (opcional)</label>
+            <input id="llm-openai-key" type="password" placeholder="sk-..." />
 
-          <label for="llm-session-path">Ruta session.md</label>
-          <input id="llm-session-path" type="text" placeholder=".codex/session.md" />
+            <label for="llm-openai-model">OpenAI Model</label>
+            <input id="llm-openai-model" type="text" placeholder="gpt-5.4-mini" />
+          </div>
 
-          <label for="llm-auth-path">Ruta auth.json</label>
-          <input id="llm-auth-path" type="text" placeholder="~/.codex/auth.json" />
+          <div id="llm-group-codex" class="field-group provider-group">
+            <p class="provider-title">Codex CLI</p>
+            <label for="llm-codex-cli-bin">Binario Codex</label>
+            <input id="llm-codex-cli-bin" type="text" placeholder="codex" />
 
-          <button id="btn-import-codex" class="btn secondary">Importar Sesion .codex</button>
+            <label for="llm-session-path">Ruta session.md</label>
+            <input id="llm-session-path" type="text" placeholder=".codex/session.md" />
+
+            <label for="llm-auth-path">Ruta auth.json</label>
+            <input id="llm-auth-path" type="text" placeholder="~/.codex/auth.json" />
+          </div>
+
+          <div id="llm-group-ollama" class="field-group provider-group">
+            <p class="provider-title">Ollama</p>
+            <label for="llm-ollama-base-url">Ollama Base URL</label>
+            <input id="llm-ollama-base-url" type="text" placeholder="http://127.0.0.1:11434" />
+
+            <label for="llm-ollama-model">Ollama Model</label>
+            <input id="llm-ollama-model" type="text" placeholder="llama3.1:8b" />
+          </div>
+
+          <div id="llm-group-llama" class="field-group provider-group">
+            <p class="provider-title">llama-server</p>
+            <label for="llm-llama-base-url">llama-server Base URL</label>
+            <input id="llm-llama-base-url" type="text" placeholder="http://127.0.0.1:8080" />
+
+            <label for="llm-llama-model">llama-server Model</label>
+            <input id="llm-llama-model" type="text" placeholder="qwen2.5-coder-7b-instruct" />
+          </div>
+
+          <button id="btn-import-codex" class="btn secondary">Validar Config LLM</button>
           <p id="llm-status-text" class="muted">Configura y valida para evitar errores de generacion SQL.</p>
         </div>
 

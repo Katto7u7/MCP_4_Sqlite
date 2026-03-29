@@ -9,10 +9,20 @@ const elements = {
     pgDb: document.getElementById("pg-db"),
     pgUser: document.getElementById("pg-user"),
     pgPassword: document.getElementById("pg-password"),
+    llmProvider: document.getElementById("llm-provider"),
     llmOpenAiKey: document.getElementById("llm-openai-key"),
+    llmOpenAiModel: document.getElementById("llm-openai-model"),
     llmCodexCliBin: document.getElementById("llm-codex-cli-bin"),
     llmSessionPath: document.getElementById("llm-session-path"),
     llmAuthPath: document.getElementById("llm-auth-path"),
+    llmOllamaBaseUrl: document.getElementById("llm-ollama-base-url"),
+    llmOllamaModel: document.getElementById("llm-ollama-model"),
+    llmLlamaBaseUrl: document.getElementById("llm-llama-base-url"),
+    llmLlamaModel: document.getElementById("llm-llama-model"),
+    llmGroupOpenai: document.getElementById("llm-group-openai"),
+    llmGroupCodex: document.getElementById("llm-group-codex"),
+    llmGroupOllama: document.getElementById("llm-group-ollama"),
+    llmGroupLlama: document.getElementById("llm-group-llama"),
     llmReadyPill: document.getElementById("llm-ready-pill"),
     llmStatusText: document.getElementById("llm-status-text"),
     btnImportCodex: document.getElementById("btn-import-codex"),
@@ -30,18 +40,28 @@ const elements = {
 boot();
 function boot() {
     elements.dbType.addEventListener("change", toggleDbFields);
+    elements.llmProvider.addEventListener("change", toggleLlmProviderFields);
     elements.btnImportCodex.addEventListener("click", onImportLlmSession);
     elements.btnTest.addEventListener("click", onTestConnection);
     elements.btnTables.addEventListener("click", onListTables);
     elements.chatForm.addEventListener("submit", onSendMessage);
     loadLlmConfigFromStorage();
     toggleDbFields();
+    toggleLlmProviderFields();
     addBubble("assistant", "Servicio listo. Configura la base de datos y escribe una consulta en lenguaje natural.");
 }
 function toggleDbFields() {
     const isSqlite = elements.dbType.value === "sqlite";
     elements.sqliteFields.classList.toggle("hidden", !isSqlite);
     elements.postgresFields.classList.toggle("hidden", isSqlite);
+}
+function toggleLlmProviderFields() {
+    const provider = elements.llmProvider.value;
+    const isAuto = provider === "auto";
+    elements.llmGroupOpenai.classList.toggle("hidden", !(isAuto || provider === "openai"));
+    elements.llmGroupCodex.classList.toggle("hidden", !(isAuto || provider === "codex"));
+    elements.llmGroupOllama.classList.toggle("hidden", !(isAuto || provider === "ollama"));
+    elements.llmGroupLlama.classList.toggle("hidden", !(isAuto || provider === "llama_server"));
 }
 async function onImportLlmSession(event) {
     event.preventDefault();
@@ -166,10 +186,16 @@ function getDbConfig() {
 }
 function getLlmConfig() {
     return {
+        llm_provider: elements.llmProvider.value,
         openai_api_key: elements.llmOpenAiKey.value.trim(),
+        openai_model: elements.llmOpenAiModel.value.trim(),
         codex_cli_bin: elements.llmCodexCliBin.value.trim(),
         codex_session_path: elements.llmSessionPath.value.trim(),
-        codex_auth_path: elements.llmAuthPath.value.trim()
+        codex_auth_path: elements.llmAuthPath.value.trim(),
+        ollama_base_url: elements.llmOllamaBaseUrl.value.trim(),
+        ollama_model: elements.llmOllamaModel.value.trim(),
+        llama_server_base_url: elements.llmLlamaBaseUrl.value.trim(),
+        llama_server_model: elements.llmLlamaModel.value.trim()
     };
 }
 function renderLlmStatus(status) {
@@ -181,12 +207,22 @@ function renderLlmStatus(status) {
     setLlmStatusPill(status.ready ? "status-ok" : "status-error", status.ready ? "Listo" : "Incompleto");
     const notes = Array.isArray(status.notes) ? status.notes : [];
     const detail = [
+        `Provider: ${status.effective_provider || "auto"}`,
+        status.effective_model ? `Model: ${status.effective_model}` : "",
         `CLI: ${status.codex_cli_available ? "OK" : "No"}`,
         `Auth: ${status.auth_path_exists ? "OK" : "No"}`,
         `Session: ${status.session_path_exists ? "OK" : "No"}`,
         `Token auth: ${status.auth_token_kind}`,
+        `Ollama: ${status.ollama_configured ? "OK" : "No"}`,
+        `llama-server: ${status.llama_server_configured ? "OK" : "No"}`,
+        status.effective_ollama_model
+            ? `Ollama model: ${status.effective_ollama_model}`
+            : "",
+        status.effective_llama_server_model
+            ? `llama model: ${status.effective_llama_server_model}`
+            : "",
         ...notes
-    ];
+    ].filter((part) => part.length > 0);
     elements.llmStatusText.textContent = detail.join(" | ");
 }
 function setLlmStatusPill(className, text) {
@@ -202,20 +238,35 @@ function loadLlmConfigFromStorage() {
             return;
         }
         const parsed = JSON.parse(raw);
+        elements.llmProvider.value = parsed.llm_provider || "auto";
         elements.llmCodexCliBin.value = parsed.codex_cli_bin || "codex";
         elements.llmSessionPath.value = parsed.codex_session_path || ".codex/session.md";
         elements.llmAuthPath.value = parsed.codex_auth_path || "~/.codex/auth.json";
         elements.llmOpenAiKey.value = parsed.openai_api_key || "";
+        elements.llmOpenAiModel.value = parsed.openai_model || "gpt-5.4-mini";
+        elements.llmOllamaBaseUrl.value = parsed.ollama_base_url || "http://127.0.0.1:11434";
+        elements.llmOllamaModel.value = parsed.ollama_model || "";
+        elements.llmLlamaBaseUrl.value =
+            parsed.llama_server_base_url || "http://127.0.0.1:8080";
+        elements.llmLlamaModel.value = parsed.llama_server_model || "";
+        toggleLlmProviderFields();
     }
     catch {
         setLlmDefaults();
     }
 }
 function setLlmDefaults() {
+    elements.llmProvider.value = "auto";
     elements.llmCodexCliBin.value = "codex";
     elements.llmSessionPath.value = ".codex/session.md";
     elements.llmAuthPath.value = "~/.codex/auth.json";
     elements.llmOpenAiKey.value = "";
+    elements.llmOpenAiModel.value = "gpt-5.4-mini";
+    elements.llmOllamaBaseUrl.value = "http://127.0.0.1:11434";
+    elements.llmOllamaModel.value = "";
+    elements.llmLlamaBaseUrl.value = "http://127.0.0.1:8080";
+    elements.llmLlamaModel.value = "";
+    toggleLlmProviderFields();
 }
 function saveLlmConfigToStorage(llmConfig) {
     try {
