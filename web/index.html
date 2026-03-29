@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ClienteMCP Data Analyst</title>
+    <link rel="stylesheet" href="/assets/styles.css" />
+  </head>
+  <body>
+    <div class="bg-shape bg-shape-one"></div>
+    <div class="bg-shape bg-shape-two"></div>
+
+    <div class="layout">
+      <aside class="panel config-panel">
+        <div class="panel-title-wrap">
+          <p class="kicker">MCP RUST </p>
+          <h1>ClienteMCP Analyst</h1>
+          <p class="muted">
+            Configura tu base y chatea para generar SQL, ejecutar resultados y exportar CSV.
+          </p>
+        </div>
+
+        <div class="card">
+          <label for="db-type">Tipo de Base</label>
+          <select id="db-type">
+            <option value="sqlite">SQLite local</option>
+            <option value="postgres">PostgreSQL remoto</option>
+          </select>
+
+          <div id="sqlite-fields" class="field-group">
+            <label for="sqlite-path">Ruta SQLite</label>
+            <input id="sqlite-path" type="text" placeholder="C:\data\database.db" />
+          </div>
+
+          <div id="postgres-fields" class="field-group hidden">
+            <label for="pg-host">Host</label>
+            <input id="pg-host" type="text" placeholder="localhost" />
+
+            <label for="pg-port">Puerto</label>
+            <input id="pg-port" type="number" placeholder="5432" />
+
+            <label for="pg-db">Base de datos</label>
+            <input id="pg-db" type="text" placeholder="database" />
+
+            <label for="pg-user">Usuario</label>
+            <input id="pg-user" type="text" placeholder="user" />
+
+            <label for="pg-password">Password</label>
+            <input id="pg-password" type="password" placeholder="password" />
+          </div>
+
+          <div class="btn-row">
+            <button id="btn-test" class="btn secondary">Probar Conexion</button>
+            <button id="btn-tables" class="btn secondary">Listar Tablas</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Sesion LLM</h2>
+            <span id="llm-ready-pill" class="pill">Sin validar</span>
+          </div>
+
+          <label for="llm-openai-key">OPENAI_API_KEY (opcional)</label>
+          <input id="llm-openai-key" type="password" placeholder="sk-..." />
+
+          <label for="llm-codex-cli-bin">Binario Codex</label>
+          <input id="llm-codex-cli-bin" type="text" placeholder="codex" />
+
+          <label for="llm-session-path">Ruta session.md</label>
+          <input id="llm-session-path" type="text" placeholder=".codex/session.md" />
+
+          <label for="llm-auth-path">Ruta auth.json</label>
+          <input id="llm-auth-path" type="text" placeholder="~/.codex/auth.json" />
+
+          <button id="btn-import-codex" class="btn secondary">Importar Sesion .codex</button>
+          <p id="llm-status-text" class="muted">Configura y valida para evitar errores de generacion SQL.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h2>Tablas Detectadas</h2>
+            <span id="table-count" class="pill">0</span>
+          </div>
+          <ul id="tables-list" class="tables-list"></ul>
+        </div>
+      </aside>
+
+      <main class="panel chat-panel">
+        <header class="chat-header">
+          <div>
+            <h2>Chat SQL</h2>
+            <p class="muted">pregunta acerca de la base</p>
+          </div>
+          <div id="status-pill" class="pill status-idle">Listo</div>
+        </header>
+
+        <section id="chat-log" class="chat-log"></section>
+
+        <section id="result-box" class="result-box hidden"></section>
+
+        <form id="chat-form" class="composer">
+          <textarea
+            id="chat-input"
+            placeholder="Ejemplo: Dame las sucursales con mayor retiro promedio en los ultimos 7 dias"
+            rows="3"
+          ></textarea>
+          <button id="btn-send" class="btn primary" type="submit">Enviar</button>
+        </form>
+      </main>
+    </div>
+
+    <script type="module" src="/assets/app.js"></script>
+  </body>
+</html>
